@@ -58,7 +58,7 @@ python -m pytest tests -q
 python verificar_projeto.py
 ```
 
-No ambiente de referência, o diagnóstico de 10/12/2026 registrou 195 testes aprovados, 8 pacotes internos importados e nenhuma falha de diagnóstico. Permaneceram 12 avisos de bibliotecas, incluindo um aviso de possível incompatibilidade binária do NumPy.
+No ambiente de referência, o diagnóstico de 10/12/2026 registrou 205 testes aprovados, 8 pacotes internos importados e nenhuma falha de diagnóstico. Permaneceram 12 avisos de bibliotecas, incluindo um aviso de possível incompatibilidade binária do NumPy.
 
 ## Resultados experimentais
 
