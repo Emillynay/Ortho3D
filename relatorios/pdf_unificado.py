@@ -1120,6 +1120,17 @@ def adicionar_fabricacao(
             estilos
         )
 
+        if metade.get("segmentada"):
+
+            adicionar_texto(
+                elementos,
+                "Metade segmentada: nenhuma orientação acomoda a peça "
+                "inteira. Ver seção 8.",
+                estilos
+            )
+
+            continue
+
         orientacao = metade.get(
             "melhor_orientacao", {}
         )
@@ -1707,19 +1718,28 @@ def gerar_pdf_unificado(
 
 
 def adicionar_anexos_integrados(elementos, relatorio, estilos):
-    segmentacao = relatorio.get("segmentacao")
+    fabricacao = relatorio.get("fabricacao") or {}
+    segmentadas = [
+        (indice, fabricacao[f"metade_{indice}"])
+        for indice in (1, 2)
+        if fabricacao.get(f"metade_{indice}", {}).get("segmentada")
+    ]
     elementos.append(PageBreak())
-    adicionar_secao(elementos, "8. Segmentação", estilos)
-    if segmentacao:
-        dados = segmentacao["relatorio"]
-        adicionar_texto(elementos, "Metade selecionada: " + str(segmentacao["configuracao"]["metade"] + 1), estilos)
+    adicionar_secao(elementos, "8. Segmentação e uniões", estilos)
+    for indice, metade in segmentadas:
+        dados = metade["segmentacao"]
+        unioes = metade["unioes"]
+        adicionar_texto(elementos, f"Metade {indice}", estilos)
         linhas = [["Indicador", "Resultado"]]
         for chave in ("quantidade_segmentos", "quantidade_cortes", "volume_original_cm3", "volume_segmentado_cm3", "erro_volume_percentual", "volume_conservado", "aprovada"):
             linhas.append([chave.replace("_", " "), dados.get(chave, "Não informado")])
+        for chave in ("quantidade_pinos", "diametro_pino_mm", "comprimento_pino_mm", "folga_mm", "contatos_sem_uniao", "todos_segmentos_unidos"):
+            linhas.append([chave.replace("_", " "), unioes.get(chave, "Não informado")])
         elementos.append(criar_tabela(linhas, [9 * cm, 7 * cm], estilos))
-        adicionar_texto(elementos, "A segmentação não comprova a viabilidade de montagem mecânica.", estilos)
+    if segmentadas:
+        adicionar_texto(elementos, "Os volumes da segmentação são anteriores à abertura dos furos. As uniões não comprovam resistência mecânica da montagem.", estilos)
     else:
-        adicionar_texto(elementos, "Nenhum resultado de segmentação atualizado disponível.", estilos)
+        adicionar_texto(elementos, "Nenhuma metade segmentada na preparação atual.", estilos)
     adicionar_secao(elementos, "9. Resultados científicos", estilos)
     adicionar_texto(elementos, "Conjuntos experimentais independentes do modelo atual. A origem é indicada pela pasta de resultados; não se presume correspondência com a órtese deste relatório.", estilos)
     ciencia = relatorio.get("experimentos_cientificos", {})

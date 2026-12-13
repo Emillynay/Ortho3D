@@ -15,7 +15,7 @@ O Ortho3D é um protótipo acadêmico de Computação Gráfica desenvolvido para
 - Visualização 3D interativa e análise da qualidade das malhas.
 - Estimativas de volume, massa e economia de material.
 - Experimentos computacionais e análise de resultados.
-- Otimização de orientação e segmentação conforme o volume disponível da impressora.
+- Fabricação em etapas: orientação, verificação dimensional, segmentação (somente quando a peça não cabe), união por furos e pinos, validação e exportação STL.
 - Exportação STL e relatórios; salvamento e abertura de projetos.
 
 ## Instalação e execução
@@ -107,7 +107,7 @@ Projeto desenvolvido para a disciplina de Computação Gráfica do curso de Enge
 
 ### Fabricação aditiva
 
-| Otimização da orientação | Segmentação |
+| Otimização da orientação | Segmentação (etapa da Fabricação) |
 |---|---|
 | ![Fabricação](docs/imagens/fabricacao.png) | ![Segmentação](docs/imagens/segmentacao.png) |
 

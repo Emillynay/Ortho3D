@@ -378,13 +378,6 @@ class InterfaceRelatoriosUnificada(QWidget):
 
     def obter_relatorio_integrado(self):
         relatorio = self.gerenciador.obter_relatorio()
-        segmentacao = getattr(self, "interface_segmentacao", None)
-        if segmentacao is not None and segmentacao.resultado_atual():
-            resultado = segmentacao.resultado
-            relatorio["segmentacao"] = {
-                "configuracao": resultado["configuracao"],
-                "relatorio": resultado["relatorio"]
-            }
         experimentos = getattr(self, "interface_experimentos", None)
         ciencia = getattr(experimentos, "resultados_cientificos_relatorio", {})
         relatorio["experimentos_cientificos"] = {}
