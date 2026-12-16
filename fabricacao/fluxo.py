@@ -38,6 +38,14 @@ def orientar_metade(malha, configuracao):
         parametros["metodo"] = "avancado"
         modelo, relatorio = otimizar_modelo(malha, **parametros)
 
+    if modelo is not None:
+        relatorio["resumo"] = resumir_integracao(
+            malha,
+            [{"nome": "metade inteira", "malha": modelo, "dados": relatorio}],
+            [],
+            configuracao
+        )
+
     return modelo, relatorio
 
 
@@ -57,6 +65,74 @@ def _somar_filamento(malhas, configuracao):
             total[chave] = total.get(chave, 0.0) + estimativa[chave]
 
     return total
+
+
+def _material(malhas, configuracao):
+    """Volume, massa e custo de um conjunto de malhas."""
+
+    total = _somar_filamento(malhas, configuracao)
+
+    return {
+        chave: total.get(chave, 0.0)
+        for chave in ("volume_cm3", "massa_g", "custo_estimado")
+    }
+
+
+def resumir_integracao(original, segmentos, pinos, configuracao, unioes=None):
+    """
+    Dados da segmentacao para os relatorios.
+
+    original: metade antes das alteracoes.
+    segmentos: pecas finais (ou a metade inteira, se nao houve corte).
+    pinos: pecas dos pinos (lista vazia se nao houve corte).
+    """
+
+    segmentada = unioes is not None
+    antes = _material([original], configuracao)
+    depois = _material(
+        [p["malha"] for p in segmentos + pinos], configuracao
+    )
+
+    conectores = None
+
+    if segmentada:
+        volume_segmentos = sum(p["malha"].volume for p in segmentos) / 1000
+        volume_pinos = sum(p["malha"].volume for p in pinos) / 1000
+        conectores = {
+            "tipo": unioes["tipo"],
+            "quantidade": unioes["quantidade_pinos"],
+            "diametro_pino_mm": unioes["diametro_pino_mm"],
+            "comprimento_pino_mm": unioes["comprimento_pino_mm"],
+            "diametro_furo_mm": (
+                unioes["diametro_pino_mm"] + 2 * unioes["folga_mm"]
+            ),
+            "profundidade_furo_mm": (
+                unioes["comprimento_pino_mm"] / 2 + unioes["folga_mm"]
+            ),
+            "volume_adicionado_pinos_cm3": float(volume_pinos),
+            "volume_removido_furos_cm3": float(
+                antes["volume_cm3"] - volume_segmentos
+            ),
+        }
+
+    return {
+        "segmentacao_necessaria": segmentada,
+        "quantidade_segmentos": len(segmentos) if segmentada else 0,
+        "conectores": conectores,
+        "antes": antes,
+        "depois": depois,
+        "pecas": [
+            {
+                "nome": p["nome"],
+                "dimensoes_mm": [float(v) for v in p["malha"].extents],
+                "cabe_na_impressora": p["dados"].get(
+                    "cabe_na_impressora", True
+                ),
+                "aprovada": bool(p["dados"].get("aprovada", False))
+            }
+            for p in segmentos + pinos
+        ]
+    }
 
 
 def validar_peca(nome, malha, mesa, margem):
@@ -218,5 +294,13 @@ def segmentar_metade(malha, indice, configuracao, callback=None):
         ),
         "aprovada": aprovada
     }
+
+    relatorio["resumo"] = resumir_integracao(
+        malha,
+        pecas[:len(segmentos)],
+        pecas[len(segmentos):],
+        configuracao,
+        unioes
+    )
 
     return pecas, relatorio
