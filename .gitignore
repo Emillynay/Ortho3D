@@ -66,3 +66,6 @@ egmentacao*
 /ortese_metade_1.stl
 /ortese_metade_2.stl
 /ortese_solida.stl
+
+# PDF gerado pelos testes
+/Ortho3D_radio.pdf
