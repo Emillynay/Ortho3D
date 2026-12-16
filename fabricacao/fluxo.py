@@ -2,7 +2,10 @@
 Fluxo de fabricacao, sem dependencia da interface grafica:
 orientacao, verificacao dimensional, segmentacao, uniao e validacao.
 """
-
+from geometria.validation import (
+    analisar_malha,
+    mostrar_relatorio
+)
 from fabricacao.otimizacao_unificada import otimizar_modelo
 from fabricacao.preparacao import (
     cabe_na_impressora,
@@ -106,6 +109,17 @@ def segmentar_metade(malha, indice, configuracao, callback=None):
     if callback:
         callback(f"Gerando unioes da metade {indice}...")
 
+    # Relatorio detalhado de cada segmento
+    for peca in segmentos:
+        dados_validacao = analisar_malha(
+            peca["original"]
+        )
+
+        mostrar_relatorio(
+            dados_validacao,
+            titulo=f"VALIDACAO {peca['id']}"
+        )
+
     pinos, unioes = gerar_unioes(
         segmentos,
         segmentacao["cortes"],
@@ -114,6 +128,36 @@ def segmentar_metade(malha, indice, configuracao, callback=None):
         folga=configuracao["folga_pino"],
         parede_minima=configuracao["parede_pino"]
     )
+
+    # VARIACAO DE VOLUME APOS AS UNIOES
+
+    volume_original_mm3 = (
+        segmentacao["volume_original_cm3"] * 1000
+    )
+
+    volume_apos_unioes_mm3 = (
+
+        sum(
+            segmento["original"].volume
+            for segmento in segmentos
+        )
+
+        + sum(
+            pino.volume
+            for pino in pinos
+        )
+    )
+
+    variacao_volume_percentual = (
+
+        abs(
+            volume_apos_unioes_mm3
+            - volume_original_mm3
+        )
+
+        / volume_original_mm3
+
+    ) * 100
 
     if callback:
         callback(f"Validando as pecas da metade {indice}...")
@@ -165,6 +209,13 @@ def segmentar_metade(malha, indice, configuracao, callback=None):
             "aprovada": all(p["dados"]["aprovada"] for p in pecas)
         },
         "volume_preservado": segmentacao["volume_conservado"],
+        "volume_apos_unioes_cm3": float(
+        volume_apos_unioes_mm3 / 1000
+        ),
+
+        "variacao_volume_percentual": float(
+        variacao_volume_percentual
+        ),
         "aprovada": aprovada
     }
 
