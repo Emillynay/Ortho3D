@@ -378,13 +378,6 @@ class InterfaceRelatoriosUnificada(QWidget):
 
     def obter_relatorio_integrado(self):
         relatorio = self.gerenciador.obter_relatorio()
-        segmentacao = getattr(self, "interface_segmentacao", None)
-        if segmentacao is not None and segmentacao.resultado_atual():
-            resultado = segmentacao.resultado
-            relatorio["segmentacao"] = {
-                "configuracao": resultado["configuracao"],
-                "relatorio": resultado["relatorio"]
-            }
         experimentos = getattr(self, "interface_experimentos", None)
         ciencia = getattr(experimentos, "resultados_cientificos_relatorio", {})
         relatorio["experimentos_cientificos"] = {}
@@ -863,6 +856,44 @@ class InterfaceRelatoriosUnificada(QWidget):
                         str(imagem_fabricacao)
                     )
 
+                # PECAS MONTADAS E SEPARADAS
+
+                imagens_montagem = {}
+
+                if (
+                    interface is not None
+                    and interface.resultado_atual()
+                    and not interface.ocupado()
+                ):
+
+                    from relatorios.imagens_montagem import (
+                        gerar_imagem_montagem
+                    )
+
+                    resultado = interface.resultado
+
+                    for indice, (pecas, dados_metade) in enumerate(
+                        zip(resultado["pecas"], resultado["relatorios"]), 1
+                    ):
+
+                        if not dados_metade.get("segmentada"):
+                            continue
+
+                        imagens_montagem[indice] = {}
+
+                        for chave in ("montadas", "separadas"):
+
+                            destino = pasta / f"{chave}_{indice}.png"
+
+                            gerar_imagem_montagem(
+                                pecas,
+                                dados_metade,
+                                destino,
+                                separadas=(chave == "separadas")
+                            )
+
+                            imagens_montagem[indice][chave] = destino
+
                 # CONSTRUCAO DO DOCUMENTO
 
                 gerar_pdf_unificado(
@@ -880,6 +911,8 @@ class InterfaceRelatoriosUnificada(QWidget):
                     imagem_economia=imagem_economia,
 
                     imagem_fabricacao=imagem_fabricacao,
+
+                    imagens_montagem=imagens_montagem,
 
                     autor=self.autor.text().strip(),
 

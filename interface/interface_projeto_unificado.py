@@ -5,8 +5,6 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtGui import QAction
-from PySide6.QtCore import QSignalBlocker
-from gerenciamento.gerenciador_configuracoes import GerenciadorConfiguracoes
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -19,10 +17,6 @@ from PySide6.QtWidgets import (
 
 from interface.interface_unificada import (
     Ortho3DUnificado
-)
-
-from interface.interface_segmentacao import (
-    InterfaceSegmentacao
 )
 
 from gerenciamento.gerenciador_opengl import (
@@ -42,26 +36,6 @@ class Ortho3DProjetoUnificado(Ortho3DUnificado):
 
         self.encerrando = False
 
-        # ==================================
-        # SEGMENTACAO 3D
-        # ==================================
-
-        self.segmentacao = InterfaceSegmentacao(
-            self.gerenciador
-        )
-
-        self.abas.insertTab(
-            self.abas.indexOf(self.relatorios),
-            self.segmentacao,
-            "Segmentacao 3D"
-        )
-
-        # ==================================
-        # CONFIGURACAO INICIAL
-        # ==================================
-
-        self.integrar_impressora()
-        self.relatorios.interface_segmentacao = self.segmentacao
         self.relatorios.interface_experimentos = self.experimentos
         self.experimentos.gerenciador = self.gerenciador
         self.experimentos.obter_impressora = lambda: (
@@ -84,45 +58,6 @@ class Ortho3DProjetoUnificado(Ortho3DUnificado):
     # ======================================
     # MENU DE PROJETO
     # ======================================
-
-    CAMPOS_IMPRESSORA = ("mesa_x", "mesa_y", "mesa_z", "margem")
-
-    def integrar_impressora(self):
-        self.configuracoes_impressora = GerenciadorConfiguracoes(self)
-        # Limites comuns: preservam o intervalo da fabricacao.
-        for nome in self.CAMPOS_IMPRESSORA:
-            origem = getattr(self.fabricacao, nome)
-            destino = getattr(self.segmentacao, nome)
-            destino.setRange(origem.minimum(), origem.maximum())
-            destino.setDecimals(origem.decimals())
-            destino.setSingleStep(origem.singleStep())
-            for interface in (self.fabricacao, self.segmentacao):
-                campo = getattr(interface, nome)
-                campo.valueChanged.connect(
-                    lambda valor, n=nome: self.alterar_impressora(n, valor)
-                )
-        self.configuracoes_impressora.geometria_impressao_alterada.connect(
-            self.sincronizar_impressora
-        )
-        self.configuracoes_impressora.atualizar(**{
-            nome: getattr(self.fabricacao, nome).value()
-            for nome in self.CAMPOS_IMPRESSORA
-        })
-        self.sincronizar_impressora()
-
-    def alterar_impressora(self, nome, valor):
-        self.configuracoes_impressora.atualizar(**{nome: valor})
-
-    def sincronizar_impressora(self):
-        config = self.configuracoes_impressora.obter()
-        for interface in (self.fabricacao, self.segmentacao):
-            for nome in self.CAMPOS_IMPRESSORA:
-                campo = getattr(interface, nome)
-                bloqueador = QSignalBlocker(campo)
-                campo.setValue(getattr(config, nome))
-                del bloqueador
-        self.fabricacao.invalidar()
-        self.segmentacao.invalidar()
 
     def criar_menu_projeto(self):
 
@@ -309,12 +244,6 @@ class Ortho3DProjetoUnificado(Ortho3DUnificado):
                 self,
                 "fabricacao",
                 None
-            ),
-
-            "segmentacao": getattr(
-                self,
-                "segmentacao",
-                None
             )
         }
 
@@ -363,7 +292,6 @@ class Ortho3DProjetoUnificado(Ortho3DUnificado):
                 for chave, valor in valores.items()
 
                 if chave not in ignorar
-                and not (nome == "segmentacao" and chave in self.CAMPOS_IMPRESSORA)
             }
 
         return estado
@@ -709,11 +637,6 @@ class Ortho3DProjetoUnificado(Ortho3DUnificado):
             for chave, dados in valores.items():
 
                 if chave == "tipo":
-                    continue
-
-                # Projetos antigos podem ter valores duplicados.
-                if (nome == "segmentacao" and chave in self.CAMPOS_IMPRESSORA
-                        and chave in configuracoes.get("fabricacao", {})):
                     continue
 
                 controle = controles.get(

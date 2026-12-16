@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QDoubleSpinBox,
     QComboBox,
+    QSpinBox,
     QPushButton,
     QLabel,
     QProgressBar,
@@ -39,7 +40,7 @@ from fabricacao.preparacao import (
     analisar_suportes,
     exportar_para_impressao
 )
-from fabricacao.otimizacao_unificada import otimizar_modelo
+from fabricacao.fluxo import orientar_metade, segmentar_metade
 
 
 # ==========================================
@@ -70,7 +71,8 @@ class WorkerFabricacaoUnificada(QThread):
         metade_1,
         metade_2,
         configuracao,
-        revisao
+        revisao,
+        anterior=None
     ):
 
         super().__init__()
@@ -85,11 +87,15 @@ class WorkerFabricacaoUnificada(QThread):
 
         self.revisao = revisao
 
+        # Resultado da etapa de orientacao; presente somente quando
+        # o processamento e a segmentacao.
+        self.anterior = anterior
+
     def run(self):
 
         try:
 
-            modelos = []
+            pecas = []
 
             relatorios = []
 
@@ -103,27 +109,38 @@ class WorkerFabricacaoUnificada(QThread):
                 start=1
             ):
 
-                self.mensagem.emit(
+                if self.anterior is None:
 
-                    f"Preparando metade {indice}..."
-                )
-
-                modelo, dados = otimizar_modelo(
-
-                    malha,
-
-                    **self.configuracao
-                )
-
-                if modelo is None:
-
-                    raise ValueError(
-
-                        f"Nenhuma orientacao valida "
-                        f"para a metade {indice}."
+                    self.mensagem.emit(
+                        f"Orientando metade {indice}..."
                     )
 
-                modelos.append(modelo)
+                    modelo, dados = orientar_metade(
+                        malha, self.configuracao
+                    )
+
+                    conjunto = [] if modelo is None else [{
+                        "nome": f"metade_{indice}",
+                        "malha": modelo,
+                        "dados": dados
+                    }]
+
+                elif self.anterior["pecas"][indice - 1]:
+
+                    conjunto = self.anterior["pecas"][indice - 1]
+
+                    dados = self.anterior["relatorios"][indice - 1]
+
+                else:
+
+                    conjunto, dados = segmentar_metade(
+                        malha,
+                        indice,
+                        self.configuracao,
+                        callback=self.mensagem.emit
+                    )
+
+                pecas.append(conjunto)
 
                 relatorios.append(dados)
 
@@ -133,7 +150,7 @@ class WorkerFabricacaoUnificada(QThread):
 
             self.resultado.emit({
 
-                "modelos": modelos,
+                "pecas": pecas,
 
                 "relatorios": relatorios,
 
@@ -254,7 +271,7 @@ class InterfaceFabricacaoUnificada(QWidget):
         )
 
         grupo_impressora = QGroupBox(
-            "Dimensoes da impressora"
+            "1. Dimensoes da impressora"
         )
 
         formulario = QFormLayout(
@@ -292,61 +309,31 @@ class InterfaceFabricacaoUnificada(QWidget):
             grupo_impressora
         )
 
+        self.margem = self.campo_decimal(2, 0, 20, 0.5, " mm")
+        formulario.addRow("Margem:", self.margem)
+
         # ==================================
-        # CONFIGURACOES DE IMPRESSAO
+        # 2. MATERIAL
         # ==================================
 
-        grupo_impressao = QGroupBox(
-            "Parametros de impressao"
+        grupo_material = QGroupBox("2. Material")
+        form_material = QFormLayout(grupo_material)
+        self.diametro_filamento = self.campo_decimal(
+            1.75, 0.5, 4, 0.1, " mm"
         )
+        self.preco_kg = self.campo_decimal(100, 0, 10000, 10, " R$/kg")
+        self.material = QLabel("Material definido na modelagem.")
+        form_material.addRow("Diametro do filamento:",
+                             self.diametro_filamento)
+        form_material.addRow("Preco do filamento:", self.preco_kg)
+        form_material.addRow("Densidade:", self.material)
+        layout_esquerda.addWidget(grupo_material)
 
-        formulario_impressao = QFormLayout(
-            grupo_impressao
-        )
+        # ==================================
+        # 3. ORIENTACAO
+        # ==================================
 
-        self.angulo_limite = self.campo_decimal(
-            45, 1, 89, 5, " graus"
-        )
-
-        self.diametro_filamento = (
-            self.campo_decimal(
-                1.75, 0.5, 4, 0.1, " mm"
-            )
-        )
-
-        self.preco_kg = self.campo_decimal(
-            100, 0, 10000, 10, " R$/kg"
-        )
-
-        self.material = QLabel(
-            "Material definido na modelagem."
-        )
-
-        formulario_impressao.addRow(
-            "Angulo limite:",
-            self.angulo_limite
-        )
-
-        formulario_impressao.addRow(
-            "Diametro do filamento:",
-            self.diametro_filamento
-        )
-
-        formulario_impressao.addRow(
-            "Preco do filamento:",
-            self.preco_kg
-        )
-
-        formulario_impressao.addRow(
-            "Densidade:",
-            self.material
-        )
-
-        layout_esquerda.addWidget(
-            grupo_impressao
-        )
-
-        grupo_otimizacao = QGroupBox("Otimizacao de orientacao")
+        grupo_otimizacao = QGroupBox("3. Otimizacao de orientacao")
         form = QFormLayout(grupo_otimizacao)
         self.metodo = QComboBox()
         for texto, valor in [("Sem otimizacao", "original"),
@@ -359,65 +346,92 @@ class InterfaceFabricacaoUnificada(QWidget):
             self.passo_global.addItem(f"{passo} graus", passo)
         self.passo_global.setCurrentIndex(1)
         self.controles.extend([self.metodo, self.passo_global])
+        self.angulo_limite = self.campo_decimal(45, 1, 89, 5, " graus")
         self.peso_suporte = self.campo_decimal(80, 0, 100, 5, " %")
-        self.margem = self.campo_decimal(2, 0, 20, 0.5, " mm")
         self.label_peso_altura = QLabel("20%")
         form.addRow("Metodo:", self.metodo)
         form.addRow("Passo angular:", self.passo_global)
+        form.addRow("Angulo limite:", self.angulo_limite)
         form.addRow("Peso dos suportes:", self.peso_suporte)
         form.addRow("Peso da altura:", self.label_peso_altura)
-        form.addRow("Margem:", self.margem)
         self.metodo.currentIndexChanged.connect(self.alterar_metodo)
         self.metodo.currentIndexChanged.connect(self.invalidar)
         self.passo_global.currentIndexChanged.connect(self.invalidar)
         self.peso_suporte.valueChanged.connect(self.atualizar_pesos)
+        self.botao_preparar = QPushButton("Otimizar orientacao")
+        self.botao_preparar.clicked.connect(self.preparar)
+        form.addRow(self.botao_preparar)
         layout_esquerda.addWidget(grupo_otimizacao)
 
+        # ==================================
+        # 4. VERIFICACAO DIMENSIONAL
+        # ==================================
+
+        self.verificacao = self.criar_etapa(
+            layout_esquerda, "4. Compatibilidade dimensional"
+        )
 
         # ==================================
-        # BOTOES
+        # 5. SEGMENTACAO  /  6. UNIOES
         # ==================================
 
+        self.grupo_segmentacao = QGroupBox(
+            "5. Segmentacao (somente se a peca nao couber)"
+        )
+        form_seg = QFormLayout(self.grupo_segmentacao)
+        self.max_segmentos = QSpinBox()
+        self.max_segmentos.setRange(2, 32)
+        self.max_segmentos.setValue(12)
+        self.max_segmentos.valueChanged.connect(self.invalidar)
+        self.passo_segmentacao = QComboBox()
+        self.passo_segmentacao.addItem("Rapida - 60 graus", 60)
+        self.passo_segmentacao.addItem("Equilibrada - 30 graus", 30)
+        self.passo_segmentacao.currentIndexChanged.connect(self.invalidar)
+        self.controles.extend([self.max_segmentos, self.passo_segmentacao])
+        form_seg.addRow("Max. segmentos:", self.max_segmentos)
+        form_seg.addRow("Busca angular:", self.passo_segmentacao)
+        layout_esquerda.addWidget(self.grupo_segmentacao)
+
+        self.grupo_unioes = QGroupBox("6. Unioes entre segmentos")
+        form_uniao = QFormLayout(self.grupo_unioes)
+        self.diametro_pino = self.campo_decimal(1.0, 0.8, 6, 0.1, " mm")
+        self.comprimento_pino = self.campo_decimal(6, 2, 20, 1, " mm")
+        self.folga_pino = self.campo_decimal(0.15, 0.05, 1, 0.05, " mm")
+        self.parede_pino = self.campo_decimal(0.4, 0.2, 3, 0.1, " mm")
+        form_uniao.addRow("Diametro do pino:", self.diametro_pino)
+        form_uniao.addRow("Comprimento do pino:", self.comprimento_pino)
+        form_uniao.addRow("Folga do furo:", self.folga_pino)
+        form_uniao.addRow("Parede minima:", self.parede_pino)
+        self.botao_segmentar = QPushButton("Segmentar e gerar unioes")
+        self.botao_segmentar.clicked.connect(self.segmentar)
+        self.botao_segmentar.setEnabled(False)
+        form_uniao.addRow(self.botao_segmentar)
+        layout_esquerda.addWidget(self.grupo_unioes)
+
+        self.progresso = QProgressBar()
+        self.progresso.setRange(0, 2)
+        self.progresso.setValue(0)
+        layout_esquerda.addWidget(self.progresso)
+
+        # ==================================
+        # 7. VALIDACAO  /  8. EXPORTACAO
+        # ==================================
+
+        self.validacao_pecas = self.criar_etapa(
+            layout_esquerda, "7. Validacao das pecas"
+        )
+
+        grupo_exportacao = QGroupBox("8. Exportacao STL")
+        layout_exportacao = QVBoxLayout(grupo_exportacao)
+        self.botao_exportar = QPushButton("Exportar STL para impressao")
+        self.botao_exportar.clicked.connect(self.exportar)
+        self.botao_exportar.setEnabled(False)
+        layout_exportacao.addWidget(self.botao_exportar)
         self.botao_original = QPushButton("Exportar STL original")
         self.botao_original.setEnabled(False)
         self.botao_original.clicked.connect(self.exportar_original)
-        layout_esquerda.addWidget(self.botao_original)
-
-        self.botao_preparar = QPushButton(
-            "Otimizar orientacao"
-        )
-
-        self.botao_preparar.clicked.connect(
-            self.preparar
-        )
-
-        self.botao_exportar = QPushButton(
-            "Exportar STL para impressao"
-        )
-
-        self.botao_exportar.clicked.connect(
-            self.exportar
-        )
-
-        self.botao_exportar.setEnabled(False)
-
-        layout_esquerda.addWidget(
-            self.botao_preparar
-        )
-
-        layout_esquerda.addWidget(
-            self.botao_exportar
-        )
-
-        self.progresso = QProgressBar()
-
-        self.progresso.setRange(0, 2)
-
-        self.progresso.setValue(0)
-
-        layout_esquerda.addWidget(
-            self.progresso
-        )
+        layout_exportacao.addWidget(self.botao_original)
+        layout_esquerda.addWidget(grupo_exportacao)
 
         # ==================================
         # INFORMACOES
@@ -461,6 +475,8 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             "Metade 2"
         ])
+
+        self.modo.setMinimumWidth(260)
 
         self.modo.currentIndexChanged.connect(
             self.visualizar
@@ -512,7 +528,17 @@ class InterfaceFabricacaoUnificada(QWidget):
 
         painel.setSizes([450, 950])
 
-        layout.addWidget(painel)
+        layout.addWidget(painel, 1)
+
+    def criar_etapa(self, layout, titulo):
+
+        grupo = QGroupBox(titulo)
+        rotulo = QLabel("Aguardando processamento.")
+        rotulo.setWordWrap(True)
+        QVBoxLayout(grupo).addWidget(rotulo)
+        layout.addWidget(grupo)
+
+        return rotulo
 
     # ======================================
     # CONFIGURACOES
@@ -569,7 +595,16 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             "preco_kg": (
                 self.preco_kg.value()
-            )
+            ),
+
+            "max_segmentos": self.max_segmentos.value(),
+            "passo_segmentacao": int(
+                self.passo_segmentacao.currentData()
+            ),
+            "diametro_pino": self.diametro_pino.value(),
+            "comprimento_pino": self.comprimento_pino.value(),
+            "folga_pino": self.folga_pino.value(),
+            "parede_pino": self.parede_pino.value()
         }
 
     # ======================================
@@ -627,6 +662,12 @@ class InterfaceFabricacaoUnificada(QWidget):
         self.resultado = None
 
         self.botao_exportar.setEnabled(False)
+
+        self.botao_segmentar.setEnabled(False)
+
+        self.verificacao.setText("Aguardando processamento.")
+
+        self.validacao_pecas.setText("Aguardando processamento.")
 
         self.informacoes.clear()
 
@@ -699,6 +740,13 @@ class InterfaceFabricacaoUnificada(QWidget):
     # INICIAR PROCESSAMENTO
     # ======================================
 
+    def precisa_segmentar(self):
+
+        return bool(
+            self.resultado_atual()
+            and not all(self.resultado["pecas"])
+        )
+
     def preparar(self):
 
         if self.ocupado():
@@ -721,6 +769,18 @@ class InterfaceFabricacaoUnificada(QWidget):
 
         self.invalidar()
 
+        self.iniciar_processamento()
+
+    def segmentar(self):
+
+        if self.ocupado() or not self.precisa_segmentar():
+
+            return
+
+        self.iniciar_processamento(self.resultado)
+
+    def iniciar_processamento(self, anterior=None):
+
         metade_1, metade_2 = (
             self.gerenciador.obter_malhas()
         )
@@ -734,6 +794,8 @@ class InterfaceFabricacaoUnificada(QWidget):
         self.botao_preparar.setEnabled(False)
 
         self.botao_exportar.setEnabled(False)
+
+        self.botao_segmentar.setEnabled(False)
 
         for controle in self.controles:
 
@@ -749,7 +811,9 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             configuracao,
 
-            revisao
+            revisao,
+
+            anterior
         )
 
         self.worker.progresso.connect(
@@ -827,6 +891,10 @@ class InterfaceFabricacaoUnificada(QWidget):
             resultado["revisao"]
         )
 
+        self.atualizar_etapas()
+
+        self.atualizar_modos()
+
         self.atualizar_informacoes()
 
         self.visualizar()
@@ -842,17 +910,96 @@ class InterfaceFabricacaoUnificada(QWidget):
         if aprovada:
 
             self.status.setText(
-
                 "Preparacao geometrica concluida."
+            )
+
+        elif self.precisa_segmentar():
+
+            self.status.setText(
+                "Ha peca que nao cabe na impressora. "
+                "Execute a segmentacao (etapas 5 e 6)."
             )
 
         else:
 
             self.status.setText(
-
-                "Preparacao concluida com "
-                "restricoes de validacao."
+                "Preparacao concluida com restricoes. "
+                "Consulte a etapa 7."
             )
+
+    def atualizar_etapas(self):
+
+        verificacao, validacao = [], []
+
+        for indice, (pecas, relatorio) in enumerate(
+            zip(self.resultado["pecas"], self.resultado["relatorios"]), 1
+        ):
+
+            if not pecas:
+                verificacao.append(
+                    f"Metade {indice}: NAO cabe em nenhuma orientacao."
+                )
+                validacao.append(
+                    f"Metade {indice}: aguardando segmentacao."
+                )
+                continue
+
+            if not relatorio.get("segmentada"):
+                verificacao.append(
+                    f"Metade {indice}: cabe na impressora, sem cortes."
+                )
+                estado = "aprovada" if relatorio["aprovada"] else "REPROVADA"
+                validacao.append(f"Metade {indice}: {estado}.")
+                continue
+
+            unioes = relatorio["unioes"]
+            quantidade = relatorio["segmentacao"]["quantidade_segmentos"]
+            reprovadas = [
+                p["nome"] for p in pecas if not p["dados"]["aprovada"]
+            ]
+            verificacao.append(
+                f"Metade {indice}: segmentada em {quantidade} parte(s), "
+                f"{unioes['quantidade_pinos']} pino(s)."
+            )
+
+            if relatorio["aprovada"]:
+                texto = "aprovada"
+                if unioes["contatos_sem_uniao"]:
+                    texto += (
+                        f" ({unioes['contatos_sem_uniao']} contato(s) "
+                        "sem pino)"
+                    )
+            elif reprovadas:
+                texto = "REPROVADA: " + ", ".join(reprovadas)
+            elif not unioes["todos_segmentos_unidos"]:
+                texto = (
+                    "REPROVADA: ha segmento sem uniao. Reduza o diametro, "
+                    "o comprimento ou a parede minima do pino"
+                )
+            else:
+                texto = "REPROVADA na validacao geometrica"
+
+            validacao.append(f"Metade {indice}: {texto}.")
+
+        self.verificacao.setText("\n".join(verificacao))
+        self.validacao_pecas.setText("\n".join(validacao))
+
+    def atualizar_modos(self):
+
+        self.modo.blockSignals(True)
+        self.modo.clear()
+
+        for indice, pecas in enumerate(self.resultado["pecas"], 1):
+
+            for posicao, peca in enumerate(pecas):
+                self.modo.addItem(peca["nome"], (indice - 1, posicao))
+
+            if any("montagem" in p for p in pecas):
+                self.modo.addItem(
+                    f"Metade {indice}: vista explodida", (indice - 1, None)
+                )
+
+        self.modo.blockSignals(False)
 
     # ======================================
     # INFORMACOES DE FABRICACAO
@@ -888,11 +1035,7 @@ class InterfaceFabricacaoUnificada(QWidget):
             start=1
         ):
 
-            modelo = self.resultado[
-                "modelos"
-            ][indice - 1]
-
-            dimensoes = modelo.extents
+            pecas = self.resultado["pecas"][indice - 1]
 
             filamento = relatorio.get(
                 "filamento", {}
@@ -900,15 +1043,6 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             orientacao = relatorio.get(
                 "melhor_orientacao", {}
-            )
-
-            suportes = analisar_suportes(
-
-                modelo,
-
-                angulo_limite=(
-                    self.angulo_limite.value()
-                )
             )
 
             massa = float(
@@ -939,57 +1073,44 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             filamento_total += comprimento
 
+            linhas.extend([f"METADE {indice}", "-" * 45])
+
+            if not pecas:
+                linhas.extend([
+                    "Nao cabe na impressora: segmentacao pendente.", ""
+                ])
+                continue
+
+            for peca in pecas:
+                x, y, z = peca["malha"].extents
+                linhas.append(
+                    f"{peca['nome']}: {x:.2f} x {y:.2f} x {z:.2f} mm"
+                )
+
             linhas.extend([
-
-                f"METADE {indice}",
-
-                "-" * 45,
-
-                f"X: {dimensoes[0]:.2f} mm",
-
-                f"Y: {dimensoes[1]:.2f} mm",
-
-                f"Z: {dimensoes[2]:.2f} mm",
-
                 f"Massa: {massa:.2f} g",
-
                 f"Filamento: {comprimento:.2f} m",
-
                 f"Custo: R$ {custo:.2f}",
-
-                "Superficie critica: "
-
-                f"{suportes['percentual_critico']:.2f}%",
-
-                "Validacao: "
-
-                + str(
-
-                    relatorio.get(
-                        "validacao", {}
-                    ).get(
-                        "aprovada", False
-                    )
-                ),
-
-                "",
-
-                "Metodo: " + str(relatorio.get("metodo", "")),
-                "Orientacao selecionada:",
-
-                json.dumps(
-
-                    orientacao,
-
-                    indent=2,
-
-                    ensure_ascii=False,
-
-                    default=converter_json
-                ),
-
-                ""
+                "Aprovada: " + ("sim" if relatorio["aprovada"] else "nao")
             ])
+
+            if not relatorio.get("segmentada"):
+                suportes = analisar_suportes(
+                    pecas[0]["malha"],
+                    angulo_limite=self.angulo_limite.value()
+                )
+                linhas.extend([
+                    "Superficie critica: "
+                    f"{suportes['percentual_critico']:.2f}%",
+                    "Metodo: " + str(relatorio.get("metodo", "")),
+                    "Orientacao selecionada:",
+                    json.dumps(
+                        orientacao, indent=2, ensure_ascii=False,
+                        default=converter_json
+                    )
+                ])
+
+            linhas.append("")
 
         linhas.extend([
 
@@ -1027,11 +1148,23 @@ class InterfaceFabricacaoUnificada(QWidget):
 
             return
 
-        indice = self.modo.currentIndex()
+        selecao = self.modo.currentData()
 
-        modelo = self.resultado[
-            "modelos"
-        ][indice].copy()
+        if selecao is None:
+
+            self.plotter.clear()
+
+            return
+
+        metade, posicao = selecao
+
+        if posicao is None:
+
+            self.visualizar_explodida(self.resultado["pecas"][metade])
+
+            return
+
+        modelo = self.resultado["pecas"][metade][posicao]["malha"].copy()
 
         mesa = self.resultado[
             "configuracao"
@@ -1201,6 +1334,29 @@ class InterfaceFabricacaoUnificada(QWidget):
 
         self.plotter.render()
 
+    def visualizar_explodida(self, pecas):
+
+        montagem = [p["montagem"] for p in pecas if "montagem" in p]
+        centro = np.mean([m.bounds.mean(axis=0) for m in montagem], axis=0)
+        cores = ["#218e98", "#668dc5", "#e4a34d",
+                 "#9b72c5", "#d95340", "#68ad79"]
+
+        self.plotter.clear()
+
+        for i, original in enumerate(montagem):
+            malha = original.copy()
+            direcao = malha.bounds.mean(axis=0) - centro
+            norma = np.linalg.norm(direcao)
+            if norma > 1e-8:
+                malha.apply_translation(20 * direcao / norma)
+            self.plotter.add_mesh(
+                converter_pyvista(malha), color=cores[i % len(cores)]
+            )
+
+        self.plotter.add_axes()
+        self.plotter.reset_camera()
+        self.plotter.render()
+
     def restaurar_camera(self):
 
         self.plotter.view_isometric()
@@ -1280,27 +1436,22 @@ class InterfaceFabricacaoUnificada(QWidget):
                 exist_ok=False
             )
 
-            for indice, modelo in enumerate(
+            for conjunto in self.resultado["pecas"]:
 
-                self.resultado["modelos"],
+                for peca in conjunto:
 
-                start=1
-            ):
+                    exportar_para_impressao(
+                        peca["malha"],
+                        peca["dados"],
+                        nome=peca["nome"],
+                        pasta=str(pasta)
+                    )
 
-                dados = self.resultado[
-                    "relatorios"
-                ][indice - 1]
-
-                exportar_para_impressao(
-
-                    modelo,
-
-                    dados,
-
-                    nome=f"metade_{indice}",
-
-                    pasta=str(pasta)
-                )
+                    # Posicao de montagem, para conferir o encaixe.
+                    if "montagem" in peca:
+                        peca["montagem"].export(
+                            pasta / f"{peca['nome']}_montagem.stl"
+                        )
 
             relatorio = (
                 self.gerenciador.obter_relatorio()
@@ -1396,6 +1547,11 @@ class InterfaceFabricacaoUnificada(QWidget):
         self.botao_exportar.setEnabled(
 
             self.resultado_aprovado()
+        )
+
+        self.botao_segmentar.setEnabled(
+
+            self.precisa_segmentar()
         )
 
 

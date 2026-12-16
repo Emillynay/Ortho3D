@@ -128,7 +128,7 @@ class Ortho3DUnificado(QMainWindow):
 
             self.analise,
 
-            "Analise geometrica"
+            "Análise"
         )
 
         # EXPERIMENTOS
@@ -156,7 +156,7 @@ class Ortho3DUnificado(QMainWindow):
 
             self.fabricacao,
 
-            "Fabricacao 3D"
+            "Fabricação"
         )
 
         # RELATORIOS
@@ -175,7 +175,7 @@ class Ortho3DUnificado(QMainWindow):
 
             self.relatorios,
 
-            "Relatorios"
+            "Relatórios"
         )
 
     # ======================================
@@ -428,7 +428,7 @@ class Ortho3DUnificado(QMainWindow):
 
     def ocupado(self):
         for nome in ("modelagem", "experimentos", "fabricacao",
-                     "relatorios", "segmentacao"):
+                     "relatorios"):
             interface = getattr(self, nome, None)
             metodo = getattr(interface, "ocupado", None)
             if callable(metodo) and metodo():

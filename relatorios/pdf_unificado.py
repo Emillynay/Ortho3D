@@ -1120,6 +1120,17 @@ def adicionar_fabricacao(
             estilos
         )
 
+        if metade.get("segmentada"):
+
+            adicionar_texto(
+                elementos,
+                "Metade segmentada: nenhuma orientação acomoda a peça "
+                "inteira. Ver seção 8.",
+                estilos
+            )
+
+            continue
+
         orientacao = metade.get(
             "melhor_orientacao", {}
         )
@@ -1211,7 +1222,9 @@ def gerar_pdf_unificado(
 
     instituicao=(
         "Instituto Federal do Maranhão - IFMA"
-    )
+    ),
+
+    imagens_montagem=None
 ):
 
     estilos = criar_estilos()
@@ -1692,7 +1705,9 @@ def gerar_pdf_unificado(
         estilos
     )
 
-    adicionar_anexos_integrados(elementos, relatorio, estilos)
+    adicionar_anexos_integrados(
+        elementos, relatorio, estilos, imagens_montagem
+    )
 
     documento.build(
 
@@ -1706,20 +1721,128 @@ def gerar_pdf_unificado(
     return str(arquivo)
 
 
-def adicionar_anexos_integrados(elementos, relatorio, estilos):
-    segmentacao = relatorio.get("segmentacao")
+def adicionar_segmentacao(elementos, fabricacao, imagens, estilos):
+    """Secao 8: segmentacao, conectores, material, validacao e imagens."""
+
+    adicionar_secao(elementos, "8. Segmentação e uniões", estilos)
+
+    for indice in (1, 2):
+        metade = fabricacao.get(f"metade_{indice}") or {}
+        resumo = metade.get("resumo")
+        adicionar_secao(elementos, f"Metade {indice}", estilos)
+
+        if not resumo:
+            adicionar_texto(
+                elementos,
+                "Dados indisponíveis: a preparação desta metade não foi "
+                "concluída.",
+                estilos
+            )
+            continue
+
+        conectores = resumo["conectores"]
+        linhas = [
+            ["Indicador", "Resultado"],
+            ["Necessita de segmentação",
+             formatar(resumo["segmentacao_necessaria"])],
+            ["Segmentos gerados", formatar(resumo["quantidade_segmentos"])]
+        ]
+
+        if conectores:
+            dados = metade["segmentacao"]
+            unioes = metade["unioes"]
+            linhas += [
+                ["Cortes realizados", formatar(dados["quantidade_cortes"])],
+                ["Volume conservado nos cortes",
+                 formatar(dados["volume_conservado"])],
+                ["Tipo de conector", conectores["tipo"].replace(
+                    "cilindricos", "cilíndricos")],
+                ["Quantidade de pinos", formatar(conectores["quantidade"])],
+                ["Pino (diâmetro x comprimento)",
+                 f"{formatar(conectores['diametro_pino_mm'])} x "
+                 f"{formatar(conectores['comprimento_pino_mm'])} mm"],
+                ["Furo (diâmetro x profundidade)",
+                 f"{formatar(conectores['diametro_furo_mm'])} x "
+                 f"{formatar(conectores['profundidade_furo_mm'])} mm"],
+                ["Volume adicional dos pinos", valor_unidade(
+                    conectores["volume_adicionado_pinos_cm3"], "cm³", 3)],
+                ["Volume removido pelos furos", valor_unidade(
+                    conectores["volume_removido_furos_cm3"], "cm³", 3)],
+                ["Contatos sem pino",
+                 formatar(unioes["contatos_sem_uniao"])],
+                ["Todos os segmentos unidos",
+                 formatar(unioes["todos_segmentos_unidos"])]
+            ]
+
+        linhas.append(
+            ["Preparação aprovada", formatar(metade.get("aprovada"))]
+        )
+        elementos.append(criar_tabela(linhas, [9 * cm, 8 * cm], estilos))
+        elementos.append(Spacer(1, 0.3 * cm))
+
+        linhas = [["Material", "Antes", "Depois", "Diferença"]]
+
+        for chave, rotulo, casas in (
+            ("volume_cm3", "Volume (cm³)", 3),
+            ("massa_g", "Massa (g)", 2),
+            ("custo_estimado", "Custo (R$)", 2)
+        ):
+            antes = resumo["antes"][chave]
+            depois = resumo["depois"][chave]
+            linhas.append([
+                rotulo,
+                formatar(antes, casas),
+                formatar(depois, casas),
+                formatar(round(depois - antes, casas) + 0.0, casas)
+            ])
+
+        elementos.append(
+            criar_tabela(linhas, [5 * cm, 4 * cm, 4 * cm, 4 * cm], estilos)
+        )
+        elementos.append(Spacer(1, 0.3 * cm))
+
+        linhas = [["Peça", "Dimensões finais (mm)", "Cabe", "Validação"]]
+
+        for peca in resumo["pecas"]:
+            linhas.append([
+                peca["nome"],
+                formatar(peca["dimensoes_mm"]),
+                formatar(peca["cabe_na_impressora"]),
+                "Aprovada" if peca["aprovada"] else "Reprovada"
+            ])
+
+        elementos.append(criar_tabela(
+            linhas, [6 * cm, 6 * cm, 2 * cm, 3 * cm], estilos
+        ))
+
+        for chave, legenda in (
+            ("montadas", "peças montadas"),
+            ("separadas", "peças separadas e pinos")
+        ):
+            adicionar_imagem(
+                elementos,
+                imagens.get(indice, {}).get(chave),
+                f"Metade {indice}: {legenda}.",
+                estilos,
+                altura_maxima=9 * cm
+            )
+
+    adicionar_texto(
+        elementos,
+        "Dimensões medidas na orientação de impressão. Massa e custo são "
+        "estimativas teóricas. As uniões não comprovam resistência mecânica "
+        "da montagem.",
+        estilos
+    )
+
+
+def adicionar_anexos_integrados(elementos, relatorio, estilos,
+                                imagens_montagem=None):
+    fabricacao = relatorio.get("fabricacao") or {}
     elementos.append(PageBreak())
-    adicionar_secao(elementos, "8. Segmentação", estilos)
-    if segmentacao:
-        dados = segmentacao["relatorio"]
-        adicionar_texto(elementos, "Metade selecionada: " + str(segmentacao["configuracao"]["metade"] + 1), estilos)
-        linhas = [["Indicador", "Resultado"]]
-        for chave in ("quantidade_segmentos", "quantidade_cortes", "volume_original_cm3", "volume_segmentado_cm3", "erro_volume_percentual", "volume_conservado", "aprovada"):
-            linhas.append([chave.replace("_", " "), dados.get(chave, "Não informado")])
-        elementos.append(criar_tabela(linhas, [9 * cm, 7 * cm], estilos))
-        adicionar_texto(elementos, "A segmentação não comprova a viabilidade de montagem mecânica.", estilos)
-    else:
-        adicionar_texto(elementos, "Nenhum resultado de segmentação atualizado disponível.", estilos)
+    adicionar_segmentacao(
+        elementos, fabricacao, imagens_montagem or {}, estilos
+    )
     adicionar_secao(elementos, "9. Resultados científicos", estilos)
     adicionar_texto(elementos, "Conjuntos experimentais independentes do modelo atual. A origem é indicada pela pasta de resultados; não se presume correspondência com a órtese deste relatório.", estilos)
     ciencia = relatorio.get("experimentos_cientificos", {})
